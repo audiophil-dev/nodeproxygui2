@@ -347,7 +347,6 @@ NodeProxyGui2 {
 	makeParameterSection {
 		var excluded = defaultExcludeParams ++ prExcludeParams;
 		var numParams = params.flatSize;
-		var sectionSize;
 
 		params.do{ | spec | spec.removeDependant(specChangedFunc) };
 		params.clear;
@@ -385,18 +384,12 @@ NodeProxyGui2 {
 		};
 
 		if(parameterSection.notNil, { parameterSection.remove });
-		parameterSection = this.makeParameterViews();
-		sectionSize = parameterSection.sizeHint;
-		parameterSection = ScrollView.new().canvas_(parameterSection);
-		window.layout.add(parameterSection, 1);
-
-		if(window.view.parent.isNil, {  //resize only when not embedded
-			window.view.bounds = window.view.bounds.resizeTo(
-				window.view.bounds.width,
-				(sectionSize.height + headerHeight + 30)  //30 compensate default spacing
-				.min(Window.availableBounds.height)
-			);
+		parameterSection = this.makeParameterViews().resizeToHint;
+		if(parameterSection.bounds.height > (Window.availableBounds.height * 0.5), {
+			parameterSection = ScrollView.new().canvas_(parameterSection);
 		});
+		window.layout.add(parameterSection, 1);
+		{ window.view.resizeToHint }.defer(0.07);
 	}
 
 	makeParameterViews {
