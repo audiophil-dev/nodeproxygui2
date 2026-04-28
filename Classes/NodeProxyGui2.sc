@@ -385,6 +385,7 @@ NodeProxyGui2 {
 
 		if(parameterSection.notNil, { parameterSection.remove });
 		parameterSection = this.makeParameterViews().resizeToHint;
+		parameterSection.fixedHeight_(parameterSection.bounds.height);
 		if(parameterSection.bounds.height > (Window.availableBounds.height * 0.5), {
 			parameterSection = ScrollView.new().canvas_(parameterSection);
 		});
