@@ -389,7 +389,7 @@ NodeProxyGui2 {
 		if(parameterSection.bounds.height > (Window.availableBounds.height * 0.5), {
 			parameterSection = ScrollView.new().canvas_(parameterSection);
 		});
-		window.layout.add(parameterSection, 1);
+		window.layout.add(parameterSection, 0);
 		{ window.view.resizeToHint }.defer(0.07);
 	}
 
