@@ -385,12 +385,19 @@ NodeProxyGui2 {
 
 		if(parameterSection.notNil, { parameterSection.remove });
 		parameterSection = this.makeParameterViews().resizeToHint;
-		parameterSection.maxHeight_(parameterSection.sizeHint.height);
-		if(parameterSection.bounds.height > (Window.availableBounds.height * 0.5), {
-			parameterSection = ScrollView.new().canvas_(parameterSection);
+		if(parameterSection.sizeHint.height > (Window.availableBounds.height * 0.5), {
+			var sv = ScrollView.new().canvas_(parameterSection);
+			sv.fixedHeight_((Window.availableBounds.height * 0.5).asInteger);
+			parameterSection = sv;
 		});
 		window.layout.add(parameterSection, 0);
-		{ window.view.resizeToHint }.defer(0.07);
+		{
+			if(parameterSection.isKindOf(ScrollView), {
+				window.view.maxHeight_(window.view.sizeHint.height)
+			}, {
+				window.view.fixedHeight_(window.view.sizeHint.height)
+			})
+		}.defer(0.07);
 	}
 
 	makeParameterViews {
