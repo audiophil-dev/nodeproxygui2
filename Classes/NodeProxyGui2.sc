@@ -11,11 +11,13 @@ NodeProxyGui2 {
 	var <>ignoreParams;
 	var <window;
 
-	var play, volslider, volvalueBox;
+	var play, volslider, volvalueBox, transportButtons;
 	var header, parameterSection;
 	var updateInfoFunc;
 
-	var font, headerFont, headerHeight;
+	var <font, <headerFont, <headerHeight;
+	var <paramSectionMaxHeight, <transportButtonMinWidth;
+	var <sliderHeight, <sliderWidth, <numberBoxWidth, <labelWidth;
 
 	var nodeProxyChangedFunc, specChangedFunc;
 
@@ -40,6 +42,8 @@ NodeProxyGui2 {
 
 		window.view.children.do{ | c | c.font = if(c == header, headerFont, font) };
 		headerHeight = window.view.sizeHint.height;
+		paramSectionMaxHeight = (Window.availableBounds.height * 0.5).asInteger;
+		transportButtonMinWidth = 65;
 
 		this.setUpDependencies(limitUpdateRate.max(0));
 
@@ -51,6 +55,20 @@ NodeProxyGui2 {
 	}
 
 	asView { ^window.asView }
+
+	// Override the maximum height of the parameter scroll area.
+	// The change takes effect on the next makeParameterSection call.
+	paramSectionMaxHeight_ { | height |
+		paramSectionMaxHeight = height.asInteger;
+		{ this.makeParameterSection }.defer;
+	}
+
+	// Override the minimum width of all transport buttons (play, clear, free, scope, send).
+	// Can be called after creation; takes effect immediately via stored button references.
+	transportButtonMinWidth_ { | width |
+		transportButtonMinWidth = width.asInteger;
+		{ transportButtons.do(_.minWidth_(transportButtonMinWidth)) }.defer;
+	}
 
 	setUpDependencies { | limitUpdateRate |
 		var limitOrder, limitDict, limitScheduler;
@@ -265,53 +283,27 @@ NodeProxyGui2 {
 	}
 
 	makeTransportSection {
-		var clear, send, scope, free, popup;
+		var proxyButtons, popup;
 
 		play = Button.new()
 		.states_([
 			["play"],
 			["stop", Color.black, Color.grey(0.5, 0.5)],
 		])
-		.action_({ | obj |
-			if(obj.value == 1, {
-				nodeProxy.play
-			}, {
-				nodeProxy.stop
-			})
+		.action_({ |obj|
+			if(obj.value == 1, { nodeProxy.play }, { nodeProxy.stop })
 		})
-		.value_(nodeProxy.isMonitoring.binaryValue);
+		.value_(nodeProxy.isMonitoring.binaryValue)
+		.minWidth_(transportButtonMinWidth);
 
-		clear = Button.new()
-		.states_(#[
-			["clear"]
-		])
-		.action_({ | obj |
-			nodeProxy.clear
-		});
+		proxyButtons = #[\clear, \free, \scope, \send].collect { |sym|
+			Button.new()
+			.states_([[sym.asString]])
+			.action_({ nodeProxy.perform(sym) })
+			.minWidth_(transportButtonMinWidth)
+		};
 
-		send = Button.new()
-		.states_(#[
-			["send"]
-		])
-		.action_({ | obj |
-			nodeProxy.send
-		});
-
-		scope = Button.new()
-		.states_(#[
-			["scope"]
-		])
-		.action_({ | obj |
-			nodeProxy.scope
-		});
-
-		free = Button.new()
-		.states_(#[
-			["free"]
-		])
-		.action_({ | obj |
-			nodeProxy.free
-		});
+		transportButtons = [play] ++ proxyButtons;
 
 		popup = PopUpMenu.new()
 		.allowsReselection_(true)
@@ -322,7 +314,7 @@ NodeProxyGui2 {
 			"document",
 			"post",
 		])
-		.action_({ | obj |
+		.action_({ |obj|
 			switch(obj.value,
 				0, { this.defaults() },
 				1, { this.randomize() },
@@ -331,17 +323,13 @@ NodeProxyGui2 {
 				4, { this.asCode.postln },
 			)
 		})
-		.keyDownAction_({ | obj, char |
-			if(char == Char.ret, {
-				obj.doAction
-			})
+		.keyDownAction_({ |obj, char|
+			if(char == Char.ret, { obj.doAction })
 		})
 		.canFocus_(true)
 		.fixedWidth_(25);
 
-		^HLayout.new(
-			play, clear, free, scope, send, popup
-		)
+		^HLayout.new(*([play] ++ proxyButtons ++ [popup]))
 	}
 
 	makeParameterSection {
@@ -359,10 +347,10 @@ NodeProxyGui2 {
 
 				spec = case
 				{ val.isNumber } {
-					(nodeProxy.specs.at(key) ?? { Spec.specs.at(key) }).asSpec
+					(nodeProxy.specs.at(key) ?? { Spec.specs.at(key) } ?? { nodeProxy.respondsTo(\getSpec).if { nodeProxy.getSpec(key) } }).asSpec
 				}
 				{ val.isArray } {
-					(nodeProxy.specs.at(key) ?? { Spec.specs.at(key) }).asSpec.dup(val.size)
+					(nodeProxy.specs.at(key) ?? { Spec.specs.at(key) } ?? { nodeProxy.respondsTo(\getSpec).if { nodeProxy.getSpec(key) } }).asSpec.dup(val.size)
 				}
 				{ val.isKindOf(Bus) } {
 					if(val.rate == \control, { \controlbus }, { \audiobus }).asSpec
@@ -387,13 +375,14 @@ NodeProxyGui2 {
 		if(parameterSection.notNil, { parameterSection.remove });
 		parameterSection = this.makeParameterViews();
 		sectionSize = parameterSection.sizeHint;
-		parameterSection = ScrollView.new().canvas_(parameterSection);
+		parameterSection = ScrollView.new().autohidesScrollers_(true).canvas_(parameterSection);
+		parameterSection.fixedHeight_(sectionSize.height.min(paramSectionMaxHeight));
 		window.layout.add(parameterSection, 1);
 
 		if(window.view.parent.isNil, {  //resize only when not embedded
 			window.view.bounds = window.view.bounds.resizeTo(
 				window.view.bounds.width,
-				(sectionSize.height + headerHeight + 30)  //30 compensate default spacing
+				(sectionSize.height.min(paramSectionMaxHeight) + headerHeight + 30)  //30 compensate default spacing
 				.min(Window.availableBounds.height)
 			);
 		});
@@ -445,12 +434,17 @@ NodeProxyGui2 {
 
 			layout = HLayout.new(
 				if(collapseArrays.not and: { paramVal.isArray and: { paramVal.every(_.isNumber) } }, {
-					[VLayout(*paramVal.collect { | v, n |
-						StaticText.new().string_(key++"["++n++"]")
-					}), s: 1]
+					var labels = paramVal.collect { | v, n |
+						var lbl = StaticText.new().string_(key++"["++n++"]");
+						labelWidth !? { lbl.fixedWidth_(labelWidth) };
+						lbl
+					};
+					[VLayout(*labels), s: 1]
 
 				}, {
-					[StaticText.new().string_(key), s: 1]
+					var lbl = StaticText.new().string_(key);
+					labelWidth !? { lbl.fixedWidth_(labelWidth) };
+					[lbl, s: 1]
 				});
 			);
 
@@ -475,6 +469,7 @@ NodeProxyGui2 {
 				})
 				.decimals_(4)
 				.value_(spec.constrain(paramVal));
+				numberBoxWidth !? { valueBox.fixedWidth_(numberBoxWidth) };
 
 				// This is used to be able to fetch the sliders later when they need to be updated
 				paramViews.put(key, (type: \number, slider: slider, numBox: valueBox));
@@ -506,6 +501,7 @@ NodeProxyGui2 {
 					.decimals_(4)
 					.value_(spec.wrapAt(n).constrain(pVal));
 				};
+				numberBoxWidth !? { valueBoxes.do(_.fixedWidth_(numberBoxWidth)) };
 
 				paramViews.put(key, (type: \array, sliders: sliders, numBoxes: valueBoxes));
 				layout.add(VLayout(*valueBoxes.collect{|v| [nil, v, nil]}.flat), 1);
@@ -611,13 +607,39 @@ NodeProxyGui2 {
 	}
 
 	initFonts {
-		var fontSize, headerFontSize;
+		font = font ?? { Font.monospace(14, bold: false, italic: false) };
+		headerFont = headerFont ?? { Font.sansSerif(font.size * 2, bold: true, italic: false) };
+	}
 
-		fontSize = 14;
-		headerFontSize = fontSize * 2;
+	font_ { | aFont |
+		font = aFont;
+		{ window.view.children.do{ | c | if(c != header) { c.font = font } };
+		  this.makeParameterSection() }.defer;
+	}
 
-		headerFont = Font.sansSerif(headerFontSize, bold: true, italic: false);
-		font = Font.monospace(fontSize, bold: false, italic: false);
+	headerFont_ { | aFont |
+		headerFont = aFont;
+		{ if(header.notNil) { header.font = headerFont } }.defer;
+	}
+
+	sliderHeight_ { | height |
+		sliderHeight = height;
+		{ this.makeParameterSection() }.defer;
+	}
+
+	sliderWidth_ { | width |
+		sliderWidth = width;
+		{ this.makeParameterSection() }.defer;
+	}
+
+	numberBoxWidth_ { | width |
+		numberBoxWidth = width;
+		{ this.makeParameterSection() }.defer;
+	}
+
+	labelWidth_ { | width |
+		labelWidth = width;
+		{ this.makeParameterSection() }.defer;
 	}
 
 	randomize { | randmin = 0.0, randmax = 1.0 |
@@ -676,7 +698,7 @@ NodeProxyGui2 {
 			var spec;
 
 			if(this.paramPresentInArray(key, ignored).not, {
-				spec = (nodeProxy.specs.at(key) ?? { Spec.specs.at(key) }).asSpec;
+				spec = (nodeProxy.specs.at(key) ?? { Spec.specs.at(key) } ?? { nodeProxy.respondsTo(\getSpec).if { nodeProxy.getSpec(key) } }).asSpec;
 				if(val.isNumber, {
 					accepted.put(key, spec)
 				}, {
