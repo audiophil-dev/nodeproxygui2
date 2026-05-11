@@ -12,7 +12,7 @@ NodeProxyGui2 {
 	var <window;
 
 	var play, volslider, volvalueBox, transportButtons;
-	var header, <parameterSection, stretchSpacer;
+	var header, <parameterSection;
 	var updateInfoFunc;
 	var <contentView;
 
@@ -386,58 +386,47 @@ NodeProxyGui2 {
 		};
 
 		if(parameterSection.notNil, { parameterSection.remove });
-		if(stretchSpacer.notNil, { stretchSpacer.remove });
 		innerView = this.makeParameterViews();
 		sectionSize = innerView.sizeHint;
 		innerH = sectionSize.height;
 
-		// Pin the inner view height BEFORE canvas_() so the canvas does not
-		// collapse to the zero-sized viewport of the freshly created ScrollView.
-		innerView.fixedHeight_(innerH);
-		parameterSection = ScrollView.new().autohidesScrollers_(true).canvas_(innerView);
-		// Size the viewport to exactly fit content, capped at paramSectionMaxHeight if set.
-		// When no cap: viewport == content, no scroll bars appear.
-		// When innerH <= cap: viewport == content, no scroll bars appear.
-		// When innerH >  cap: viewport is capped, scroll bars appear as needed.
-		parameterSection.fixedHeight_(
-			paramSectionMaxHeight.notNil.if({ innerH.min(paramSectionMaxHeight) }, { innerH })
-		);
-		contentView.layout.add(parameterSection);
-		// Absorb VLayout surplus with a tracked stretch View.
-		// Using a stored reference allows removal on repeated makeParameterSection
-		// calls — nil,1 cannot be removed and accumulates, causing layout gaps.
-		stretchSpacer = View.new();
-		contentView.layout.add(stretchSpacer, 1);
+		paramSectionMaxHeight.notNil.if({
+			// Pinned path: cap viewport at paramSectionMaxHeight; scroll if needed.
+			// Pin the inner view height BEFORE canvas_() so the canvas does not
+			// collapse to the zero-sized viewport of the freshly created ScrollView.
+			innerView.fixedHeight_(innerH);
+			parameterSection = ScrollView.new().autohidesScrollers_(true).canvas_(innerView);
+			parameterSection.fixedHeight_(innerH.min(paramSectionMaxHeight));
+			contentView.layout.add(parameterSection);
 
-		windowTargetH = headerHeight + paramSectionMaxHeight.notNil.if({ innerH.min(paramSectionMaxHeight) }, { innerH }) + 4;
-		// If embedded, the host controls contentView's height via fixedHeight_.
-		// Do not set fixedHeight_ here — doing so (even to 1) collapses the
-		// VLayout and leaves the ScrollView with a broken viewport geometry that
-		// persists after the host expands contentView.
-		if(contentView.parent.isNil, {
-			contentView.fixedHeight_(windowTargetH);
-			contentView.maxHeight_(windowTargetH);
-		});
-
-		if(window.view.parent.isNil and: { contentView.parent.isNil }, {
-			window.view.bounds = window.view.bounds.resizeTo(
-				window.view.bounds.width,
-				windowTargetH.min(Window.availableBounds.height)
-			);
-		});
-		// Deferred re-pin to counter Qt layout engine sizeHint contamination
-		// across multiple windows created in sequence.
-		if(contentView.parent.isNil, {
-			{
-				innerView.fixedHeight_(innerH);
+			windowTargetH = headerHeight + innerH.min(paramSectionMaxHeight) + 4;
+			// If embedded, the host controls contentView's height via fixedHeight_.
+			if(contentView.parent.isNil, {
 				contentView.fixedHeight_(windowTargetH);
 				contentView.maxHeight_(windowTargetH);
-				// Pin window view to exact target height so sliders cannot
-				// grow when Qt distributes surplus space (no-scroll path).
-				if(parameterSection.isKindOf(ScrollView).not, {
-					window.view.fixedHeight_(windowTargetH);
-				});
-			}.defer(0.07);
+			});
+
+			if(window.view.parent.isNil and: { contentView.parent.isNil }, {
+				window.view.bounds = window.view.bounds.resizeTo(
+					window.view.bounds.width,
+					windowTargetH.min(Window.availableBounds.height)
+				);
+			});
+			// Deferred re-pin to counter Qt layout engine sizeHint contamination
+			// across multiple windows created in sequence.
+			if(contentView.parent.isNil, {
+				{
+					innerView.fixedHeight_(innerH);
+					contentView.fixedHeight_(windowTargetH);
+					contentView.maxHeight_(windowTargetH);
+				}.defer(0.07);
+			});
+		}, {
+			// Upstream stretch path: sliders grow to fill available vertical
+			// space. No height pinning anywhere; ScrollView added with stretch
+			// factor 1 so it claims surplus space inside the layout.
+			parameterSection = ScrollView.new().canvas_(innerView);
+			contentView.layout.add(parameterSection, 1);
 		});
 	}
 
